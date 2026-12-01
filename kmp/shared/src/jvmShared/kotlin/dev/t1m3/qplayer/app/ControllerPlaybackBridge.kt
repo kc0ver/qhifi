@@ -1,0 +1,216 @@
+package dev.t1m3.qplayer.app
+
+import dev.t1m3.qplayer.app.bridge.HifiDevice
+import dev.t1m3.qplayer.app.bridge.HifiOutput
+import dev.t1m3.qplayer.app.bridge.LyricsBridge
+import dev.t1m3.qplayer.app.bridge.LyricRow
+import dev.t1m3.qplayer.app.bridge.LyricSyllable
+import dev.t1m3.qplayer.app.bridge.LyricVocalChannel
+import dev.t1m3.qplayer.app.bridge.LyricsState
+import dev.t1m3.qplayer.app.bridge.PlaybackBridge
+import dev.t1m3.qplayer.app.bridge.PlaybackState
+import dev.t1m3.qplayer.lyric.LyricLine
+import dev.t1m3.qplayer.lyric.LyricConfig
+import dev.t1m3.qplayer.lyric.LyricMotion
+import dev.t1m3.qplayer.lyric.LyricPlaybackClock
+import dev.t1m3.qplayer.lyric.LyricTimeline
+import dev.t1m3.qplayer.model.Track
+import dev.t1m3.qplayer.lyric.tempera.TemperaFrame
+import dev.t1m3.qplayer.settings.SettingsCatalog
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** [PlaybackBridge] over the controller's now-playing, transport, queue and volume state. */
+internal class ControllerPlaybackBridge(private val core: ControllerBridge) : PlaybackBridge {
+    private val c = core.controller
+    private val mutable = MutableStateFlow(PlaybackState())
+    override val state: StateFlow<PlaybackState> = mutable.asStateFlow()
+    private val queue = ListMapper(Track::toSongItem)
+    private val hifiDevices = ListMapper { device: dev.t1m3.qplayer.audio.AudioOutputDevice ->
+        HifiDevice(device.id, device.name)
+    }
+    private var devicePickerOpen = false
+
+    fun openHifiDevicePicker() {
+        devicePickerOpen = true
+        c.refreshHifiDevices()
+    }
+
+    override fun refreshHifiOutput() = core.act { c.refreshHifiChain() }
+    override fun closeHifiDevicePicker() = core.act { devicePickerOpen = false }
+    override fun selectHifiDevice(id: String) = core.act {
+        core.settingsCore.setValue(SettingsCatalog.HIFI_DEVICE_KEY, id)
+        devicePickerOpen = false
+    }
+
+    /** Owner thread, under the controller lock. */
+    fun publish() {
+        mutable.value = PlaybackState(
+            title = c.title.peek().orEmpty(),
+            artist = c.artist.peek().orEmpty(),
+            album = c.album.peek().orEmpty(),
+            playing = c.playing.peek() == true,
+            loading = c.loading.peek() == true,
+            positionMs = c.positionMs.peek() ?: 0L,
+            durationMs = c.durationMs.peek() ?: 0L,
+            currentIndex = c.index.peek() ?: -1,
+            queue = queue.map(c.queueTracks.peek()),
+            currentFilePath = c.currentFilePath.peek().orEmpty(),
+            currentMediaId = c.currentMediaId.peek().orEmpty(),
+            playingArtistId = c.playingArtistId.peek() ?: 0L,
+            playingArtistIdsCsv = c.playingArtistIdsCsv.peek().orEmpty(),
+            playingArtistNamesCsv = c.playingArtistNamesCsv.peek().orEmpty(),
+            coverPath = c.coverPath.peek().orEmpty(),
+            coverUrl = c.coverUrl.peek().orEmpty(),
+            cover = c.coverBytes.peek(),
+            volume = c.volume.peek() ?: 0.8f,
+            playMode = c.playMode.peek() ?: 0,
+            currentLiked = c.currentLiked.peek() == true,
+            currentLikeable = c.currentLikeable.peek() == true,
+            sleepTimerRemainingMinutes = c.sleepTimerRemainingMinutes.peek() ?: 0,
+            hifi = if (c.hifiSupported.peek() == true) HifiOutput(
+                supported = true,
+                enabled = c.hifiEnabled.peek() == true,
+                requestedMode = c.hifiOutputMode.peek() ?: 0,
+                effectiveMode = c.hifiEffectiveMode.peek() ?: 0,
+                exclusiveState = c.hifiExclusiveState.peek().orEmpty(),
+                fallbackReason = c.hifiFallbackReason.peek().orEmpty(),
+                deviceName = c.hifiDeviceName.peek().orEmpty(),
+                routeType = c.hifiRouteType.peek().orEmpty(),
+                sourceFormat = c.hifiSourceFormat.peek().orEmpty(),
+                sourcePending = c.hifiSourceFormatPending.peek() == true,
+                outputFormat = c.hifiOutputFormat.peek().orEmpty(),
+                resampled = c.hifiResampled.peek() == true,
+                bitPerfectSupported = c.hifiBitPerfectSupported.peek() == true,
+                bitPerfectActive = c.hifiBitPerfectActive.peek() == true,
+                usbPresent = c.hifiUsbDevicePresent.peek() == true,
+                reason = c.hifiReason.peek().orEmpty(),
+                uacVersion = c.hifiUacVersion.peek().orEmpty(),
+                volumeKind = c.hifiVolumeKind.peek().orEmpty(),
+                devices = hifiDevices.map(c.hifiDevices.peek()),
+                devicePickerOpen = devicePickerOpen,
+            ) else HifiOutput(),
+        )
+    }
+
+    override fun toggle() = core.act { c.toggle() }
+    override fun next() = core.act { c.next() }
+    override fun prev() = core.act { c.prev() }
+    override fun seek(positionMs: Long) = core.act { c.seek(positionMs) }
+    override fun cyclePlayMode() = core.act { c.cyclePlayMode() }
+    override fun setPlayMode(mode: Int) = core.act { c.setPlayMode(mode) }
+    override fun setVolume(volume: Float) = core.act { c.setVolume(volume) }
+    override fun toggleLike() = core.act { c.toggleLike() }
+    override fun setSleepTimer(minutes: Int) = core.act { c.setSleepTimer(minutes) }
+    override fun playQueueIndex(index: Int) = core.act { c.playQueueIndex(index) }
+    override fun removeFromQueue(position: Int) = core.act { c.removeFromQueue(position) }
+    override fun moveQueueItem(from: Int, to: Int) = core.act { c.moveQueueItem(from, to) }
+    override fun clearQueue() = core.act { c.clearQueue() }
+}
+
+/** A render snapshot of the same grouped, preprocessed lines used by the desktop renderer. */
+internal class LyricRenderTimeline(
+    val prepared: LyricTimeline.Prepared,
+    val rows: List<LyricRow>,
+    val releaseTimes: LongArray,
+)
+
+/** Audible position and the explicit discontinuities that can move it backwards. */
+internal data class LyricRenderClock(
+    val clock: LyricPlaybackClock = LyricPlaybackClock(),
+    val observedMs: Long = 0L,
+    val running: Boolean = false,
+    val playbackRevision: Long = 0L,
+    val seekRevision: Long = 0L,
+) {
+    fun positionAt(nowNanos: Long): Long = clock.positionAt(nowNanos)
+}
+
+/** [LyricsBridge] over the controller's lyric page and Tempera state. */
+internal class ControllerLyricsBridge(private val core: ControllerBridge) : LyricsBridge {
+    private val c = core.controller
+    private val mutable = MutableStateFlow(LyricsState())
+    override val state: StateFlow<LyricsState> = mutable.asStateFlow()
+    private val lines = ListMapper(LyricLine::toRow)
+    private val mutableTimeline = MutableStateFlow<LyricRenderTimeline?>(null)
+    val renderTimeline: StateFlow<LyricRenderTimeline?> = mutableTimeline.asStateFlow()
+    private val mutableClock = MutableStateFlow(LyricRenderClock())
+    val renderClock: StateFlow<LyricRenderClock> = mutableClock.asStateFlow()
+    private val mutableTemperaFrame = MutableStateFlow(TemperaFrame.EMPTY)
+    val temperaFrame = mutableTemperaFrame.asStateFlow()
+    private var preparedSource: List<LyricLine>? = null
+    private var preparedLinear = false
+    private var wasOpen = false
+
+    /** Owner thread, under the controller lock. */
+    fun publish() {
+        val open = c.lyricsOpen.peek() == true
+        val raw = c.lyrics.peek()
+        val temperaOpen = c.temperaOpen.peek() == true
+        if (temperaOpen) mutableTemperaFrame.value = TemperaFrame.capture(c)
+        publishRenderState(raw, open)
+        mutable.value = LyricsState(
+            lyricsOpen = open,
+            lyrics = lines.map(raw),
+            lyricIndex = c.lyricIndex.peek() ?: -1,
+            lyricsCoverOnly = c.lyricsCoverOnly.peek() != false,
+            coverModeManual = c.coverModeManual.peek() == true,
+            lyricOffsetMs = c.lyricOffsetMs.peek() ?: 0,
+            lyricOffsetPanelOpen = c.lyricOffsetPanelOpen.peek() == true,
+            temperaOpen = temperaOpen,
+        )
+    }
+
+    private fun publishRenderState(raw: List<LyricLine>?, open: Boolean) {
+        val linear = LyricConfig.instance.linearAnimForPlainLrc.value == true
+        if (raw !== preparedSource || linear != preparedLinear) {
+            preparedSource = raw
+            preparedLinear = linear
+            mutableTimeline.value = raw?.takeIf { it.isNotEmpty() }?.let {
+                val prepared = LyricTimeline.prepare(it, linear)
+                val rows = prepared.lines.map { line ->
+                    LyricRow(
+                        startMs = line.startMs(),
+                        text = line.text(),
+                        translation = line.translation.orEmpty(),
+                        endMs = line.endMs(),
+                        romaji = line.romaji.orEmpty(),
+                        syllables = if (prepared.animatablePerToken) {
+                            line.syllables.map { word -> LyricSyllable(word.text, word.startMs, word.durationMs) }
+                        } else emptyList(),
+                        channel = LyricVocalChannel.entries[line.vocalChannel.ordinal],
+                        timed = prepared.perSyllableSource,
+                    )
+                }
+                LyricRenderTimeline(prepared, rows, LyricMotion.releaseTimes(prepared.groups))
+            }
+        }
+        if (open) {
+            val now = System.nanoTime()
+            val playbackRevision = c.playbackRevision()
+            val seekRevision = c.seekRevision()
+            val previous = mutableClock.value
+            val running = c.isLyricClockRunning()
+            val reset = !wasOpen || previous.playbackRevision != playbackRevision ||
+                previous.seekRevision != seekRevision
+            val changed = reset || previous.running != running
+            if (changed || running && now - previous.clock.sampledAtNanos() >= 75_000_000L) {
+                val position = c.lyricClockPosition()
+                if (changed || position != previous.observedMs) {
+                    val clock = previous.clock.sample(position, System.nanoTime(), running, reset)
+                    mutableClock.value = LyricRenderClock(clock, position, running, playbackRevision, seekRevision)
+                }
+            }
+        }
+        wasOpen = open
+    }
+
+    override fun setLyricsOpen(open: Boolean) = core.act { c.setLyricsOpen(open) }
+    override fun setTemperaOpen(open: Boolean) = core.act { c.setTemperaOpen(open) }
+    override fun setLyricOffsetPanelOpen(open: Boolean) = core.act { c.setLyricOffsetPanelOpen(open) }
+    override fun setLyricOffset(valueMs: Int) = core.act { c.setLyricOffset(valueMs) }
+    override fun resetLyricOffset() = core.act { c.resetLyricOffset() }
+    override fun setCoverMode(on: Boolean) = core.act { c.setCoverMode(on) }
+    override fun openPlayingArtist() = core.act { c.openPlayingArtist() }
+}

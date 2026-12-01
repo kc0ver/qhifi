@@ -1,0 +1,50 @@
+QPlayer standalone browser host
+
+Backend source: https://github.com/webview/webview
+Version: 0.12.0 (3ab4b5d722438fc8a13e6ca830c5e2372d19a01d)
+License: MIT; original license retained in the webview submodule.
+
+QPlayer uses webview's native engines for navigation and JavaScript bindings.
+The platform adapters own window lifecycle and read HttpOnly cookies from the
+browser's native cookie store. Login and hidden scripts use separate private
+sessions. CMake applies the private session hooks to a build copy of the header.
+
+Build requirements:
+- JDK headers via JAVA_HOME; CMake >= 3.20, C++17 compiler.
+- Linux: pkg-config, GTK3 and WebKitGTK 4.1 or 4.0 development headers.
+  Debian/Ubuntu: libgtk-3-dev libwebkit2gtk-4.1-dev.
+  Runtime: the WebKitGTK ABI used at build time and a GIO TLS backend.
+  The host uses Tao's GTK event loop and does not require XWayland.
+- macOS: Xcode command-line tools, Cocoa and WebKit frameworks, Objective-C++
+  with blocks. The host uses AppKit's main event loop.
+- Windows: VS C++ tools and unpacked Microsoft.Web.WebView2 1.0.2592.51 SDK:
+  https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2592.51
+  Gradle: -Pqplayer.webview2Sdk=<SDK root> (or WEBVIEW2_SDK). The SDK's WebView2LoaderStatic.lib is linked;
+  its Microsoft license applies. Runtime requires the installed WebView2 Runtime.
+  SDK binaries are downloaded at build time, not vendored here.
+
+Build the bridge from kmp/ with ./gradlew :desktopApp:buildNativeWebview.
+The task stages native-webview/{libqplayerwebview.so,libqplayerwebview.dylib,
+qplayerwebview.dll} for the current platform, plus this notice and the license.
+desktopApp's NativeMetadata generator supplies Native Image JNI metadata.
+
+JNI API: dev.t1m3.qplayer.desktop.kmp.files.DesktopNativeBrowser native methods
+create/navigate/evaluate/cookies/isOpen/focus/destroy. Native callbacks are
+DesktopNativeBrowser$Bridge.invoke(String,long) and
+DesktopNativeBrowser$CookieReply.completed(String,String). No reflection-based
+browser APIs, dynamic class generation, AWT event dispatch or JVM subprocess.
+DesktopNativeBrowser and its nested Library must initialize at runtime in
+Native Image; they create executors and extract/load the native resource.
+
+Smoke scenarios for the integrated host:
+- Official HTTPS login, HttpOnly credential cookie scoped to the configured URL;
+  close/cancel, repeated open/focus, reopen with no previous account cookie.
+- Native window resize, HiDPI and CJK input; login redirects and native dialogs.
+- Hidden plugin JS: same-origin XHR/fetch, qplayerWebAuthDone, null result,
+  thrown script, cancellation, 45-second timeout, redirect to a different origin.
+- Close while cookie/eval callbacks are pending, and exit with either session
+  active; no leftover browser windows/processes/profile directories.
+- Windows: WebView2 unavailable, fresh independent profiles for overlapping
+  login/script sessions, and successful profile removal after controller close.
+- Native Image: run without a JDK/JRE, no java.desktop/Swing classes loaded;
+  JNI callbacks and native libraries available on Linux/macOS/Windows.

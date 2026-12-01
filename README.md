@@ -1,19 +1,18 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kc0ver/qhifi/master/shared-qml/app-icon.png?v=20261123" width="96" alt="QHIFI">
+  <img src="kmp/shared/src/commonMain/composeResources/drawable/app_icon.png" width="96" alt="QHIFI">
 </p>
 
 <h1 align="center">QHIFI</h1>
 
 <p align="center">
   <b>QPlayer 的 Android HiFi fork</b><br>
-  以用户态 USB 独占输出为核心，保留 QPlayer 的 QML 界面、播放器与插件体系
+  以用户态 USB 独占输出为核心，沿用 QPlayer 的 Compose 界面、播放器与插件体系
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Android-8.0%2B-A4C639" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/ABI-arm64--v8a-blue" alt="arm64-v8a">
-  <img src="https://img.shields.io/badge/UI-QML%20%2F%20Miuix-7C6CF0" alt="QML / Miuix">
-  <img src="https://img.shields.io/badge/engine-qml4j-465BA6" alt="qml4j">
+  <img src="https://img.shields.io/badge/UI-Compose%20%2F%20Miuix-7C6CF0" alt="Compose / Miuix">
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
 </p>
 
@@ -22,11 +21,11 @@
 ## QHIFI 是什么
 
 QHIFI 是 [QPlayer](https://github.com/TIMER-err/qplayer) 的社区 fork，面向 Android 上的
-HiFi 播放场景。它沿用 QPlayer 的 `player-core`、QML/Miuix 界面和插件系统，同时把
+HiFi 播放场景。它沿用 QPlayer 的播放核心、Compose/Miuix 界面和插件系统，同时把
 **用户态 USB 独占输出**作为本 fork 的核心能力：应用直接接管 USB DAC，绕开 Android 的
 AudioFlinger 与厂商 HAL，不再依赖系统混音链。
 
-QHIFI 只发布 Android 安装包。仓库中的 `desktop-host` 保留用于共享 QML/`player-core`
+QHIFI 只发布 Android 安装包。仓库中的 `kmp/desktopApp` 用于共享界面与播放核心
 的开发和验证，不是本 fork 的发行目标。
 
 > QHIFI 是社区 fork，不是上游 QPlayer 的官方发行版。上游的功能与修复会定期合并；本 fork
@@ -108,10 +107,10 @@ QHIFI 只发布 Android 安装包。仓库中的 `desktop-host` 保留用于共�
 - 支持本地播放列表、最近播放、睡眠定时、搜索和已下载歌曲。
 
 - 歌曲信息与歌词在后台同步更新，返回前台后保留当前曲目状态；Activity 重建时保留
-  QML 场景，不会重新加载界面。
+  播放控制器，Activity 重建时继续使用现有播放状态。
 
-- 沉浸歌词页的正文由宿主通过 Skija 直接绘制：逐字滚动、流体背景、mesh 渐变、翻译/
-  罗马音；页面控件仍由 QML 渲染。歌词页和凝彩页支持播放时常亮。
+- 沉浸歌词页的正文由共享渲染器绘制：逐字滚动、流体背景、mesh 渐变、翻译/
+  罗马音；页面控件由 Compose 渲染。歌词页和凝彩页支持播放时常亮。
 
 - 安卓端原生对接词幕（Lyricon）：状态栏悬浮歌词支持锁定、转屏重定位，逐字歌词、
   翻译、罗马音与播放进度由播放服务同步。
@@ -120,14 +119,13 @@ QHIFI 只发布 Android 安装包。仓库中的 `desktop-host` 保留用于共�
   Hi-Res），通过系统保存对话框写成 mp3/flac/m4a/ogg；插件下载复用音源的
   `resolveStream` 路径。
 
-- Miuix QML 界面运行在 [qml4j](https://github.com/TIMER-err/qml4j) 上：统一的设计
+- Miuix 界面使用 Compose Multiplatform，统一的设计
   令牌、窄屏底部导航、宽屏侧栏，手机横屏和平板共用同一套响应式布局；界面缩放
   80%–150%。
 
 - 支持简体中文和英文、深浅色主题、封面取色和统一动效。
 
-- 整套界面使用 Miuix QML（`miuix.Core`），随包 QML 组件在构建期编译，运行时只装载
-  预编译类，不再执行运行时编译。
+- Android 与桌面开发宿主共享 Compose/Miuix 界面。
 
 ### 插件与在线音源
 
@@ -137,7 +135,7 @@ QHIFI 核心不包含在线音源端点，也不分发音源实现。在线能�
 
 - 内置插件目录固定发布者公钥，只接受对应签名包，版本从各项目的 GitHub Releases 解析；
 
-- 插件不能提供 QML，只能返回声明式对话框描述，由宿主渲染；
+- 插件返回声明式对话框描述，由宿主渲染。
 
 - 音质开关保持上游的全局 `exhigh` / `standard` 语义，所有音源插件共用。
 
@@ -182,7 +180,7 @@ QHIFI 跟随上游 QPlayer 的版本号，版本格式为 `<上游版本>-hifi`�
 ### 下载与安装
 
 1. 从 [Releases](https://github.com/kc0ver/qhifi/releases) 下载最新的
-   `QHIFI-v<版本>.apk`，例如 `QHIFI-v2.3.1-hifi.apk`。
+   `QHIFI-v<版本>.apk`，例如 `QHIFI-v3.1.0-hifi.apk`。
 2. 允许未知来源安装并安装 APK。
 3. 首次启动时授予通知、媒体读取等必要权限；连接 USB DAC 时按系统弹窗授予 USB 访问权。
 
@@ -286,7 +284,7 @@ QHIFI 会显示当前独占流实际使用的版本；没有打开独占流（�
 需要其他字体时可在字体选择器里导入本地字体文件。
 
 **为什么更新后第一次启动不再出现“正在编译界面组件”？**
-QML 已改为构建期预编译，APK 内只有预编译类和场景清单；启动时不再执行运行时编译。
+应用进程持有播放控制器，Compose 界面从控制器快照恢复。
 
 **为什么不能直接覆盖安装上游 QPlayer？**
 包名和签名都不同（`com.kc0ver.qhifi` 对 `dev.t1m3.qplayer`），需要卸载或并存安装；
@@ -312,11 +310,11 @@ QHIFI 的目标是 Android 上的 USB 独占 HiFi 输出；桌面宿主只保留
 
 - [QPlayer](https://github.com/TIMER-err/qplayer) —— 本 fork 的上游播放器与共享核心。
 
-- [qml4j](https://github.com/TIMER-err/qml4j) —— 纯 Java QML 引擎，驱动整套界面。
+- [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) —— Android 与桌面共享界面框架。
 
-- [Skija](https://github.com/HumbleUI/Skija) —— JVM 上的 Skia 绑定，界面与歌词渲染。
+- [Skiko](https://github.com/JetBrains/skiko) —— 桌面端 Skia 渲染。
 
-- [miuix-qml](https://github.com/TIMER-err/miuix-qml) —— Miuix QML 组件库。
+- [Miuix](https://github.com/compose-miuix-ui/miuix) —— Compose 界面组件库。
 
 - [SPlayer](https://github.com/imsyy/SPlayer)、
   [AMLL](https://github.com/amll-dev/amll-player) —— 流体歌词与歌词动效的参考。
@@ -330,8 +328,7 @@ QHIFI 的目标是 Android 上的 USB 独占 HiFi 输出；桌面宿主只保留
 
 ## 许可证与声明
 
-本项目使用 [Apache License 2.0](LICENSE.md)。`shared-qml/miuix` 中的组件库带有自己的
-版本与许可说明，见 `shared-qml/miuix/`。
+本项目使用 [Apache License 2.0](LICENSE.md)。
 
 QHIFI 不提供在线音源，也不分发受版权保护的媒体。插件作者与用户需自行遵守服务条款和
 当地法律。USB 独占会改变系统音频路由，使用前请确认设备和系统版本兼容；由此产生的

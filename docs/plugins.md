@@ -1,15 +1,22 @@
 # QPlayer JavaScript plugin ABI v1
 
 QPlayer core does not contain an online music source. A source is a user-installed
-`.qplug` archive executed by the embedded Rhino engine. This document describes
-the implementation for QPlayer **1.9.7**. The ABI remains `1.0`.
-This baseline is not a claim that every interface below first appeared in 1.9.7.
+`.qplug` archive executed by the embedded Rhino engine. This reference describes
+QPlayer **3.1** with plugin ABI `1.0`. Some interfaces are also available in older
+releases.
 
 `apiVersion` must have the same major version as the host ABI and a minor version
 no greater than the host's. `minHostVersion`, when set, must not exceed the running
 QPlayer version. The host compares up to four numeric version components and
 ignores `-`/`+` suffixes. Choose the minimum host version your plugin actually
 supports; ABI `1.0` alone does not establish availability of every current feature.
+
+Declare handlers that the plugin needs on every supported host in `capabilities`.
+Declare newer, nonessential handlers in `optionalCapabilities`. QPlayer 3.1 and
+later enable the optional capabilities they recognize; older hosts ignore the
+field. For example, a source with search and streaming can add album favorites
+without raising its minimum host version. Enabled handlers still require their
+usual permissions.
 
 Unless a byte limit is stated, string limits below count Java UTF-16 code units
 (`String.length()`), not UTF-8 bytes or Unicode code points.
@@ -53,7 +60,7 @@ The archive may contain at most 512 files, each at most 16 MiB, with at most
 with host calls denied and checks every advertised handler. Keep initialization
 free of required network, storage or playback calls. Installed files are re-hashed
 before each activation; added or modified files prevent activation. Resource
-directories such as `assets/` or `ui/` do not give a plugin executable QML support.
+directories such as `assets/` or `ui/` cannot provide executable UI code.
 
 Minimal manifest:
 
@@ -64,7 +71,7 @@ Minimal manifest:
   "name": "Example Source",
   "version": "1.0.0",
   "apiVersion": "1.0",
-  "minHostVersion": "1.9.6",
+  "minHostVersion": "3.0.0",
   "entry": "src/main.js",
   "capabilities": ["searchSongs"],
   "permissions": ["network"],
@@ -78,8 +85,7 @@ All paths are relative, cannot contain `..`, backslashes, schemes, or absolute
 segments. IDs, capabilities, permissions, methods, domains, and UI contribution
 IDs are validated before extraction or execution.
 
-The example uses the documentation baseline as its declared minimum, not a
-historical introduction version. Optional manifest fields include `publisher`
+The example targets QPlayer 3.0.0. Optional manifest fields include `publisher`
 (display metadata) and `icon` (a package-relative resource path). The default
 entry is `main.js`. `networkMethods` accepts `GET`, `POST`, `PUT`, `PATCH`,
 `DELETE`, and `HEAD`; an empty list defaults HTTP requests to `GET` and `POST`.
@@ -125,7 +131,7 @@ depth of 32, 500,000 conversion nodes, and 24 Mi characters of accumulated strin
 CommonJS, or pass that object to `qplayer.register(...)`. `require("./helper")`
 appends `.js`; relative parent paths are allowed only while they remain inside
 the package. Java classes, `Packages`, Node.js/native modules, browser DOM,
-arbitrary filesystem access, and a process-wide QML context are not available.
+arbitrary filesystem access, and access to the host UI are not available.
 There is no public `setTimeout`/`setInterval` or `timers.*` service. Use
 `backgroundTick` for host-driven periodic work.
 
@@ -147,6 +153,9 @@ native IDs, not canonical IDs.
 | `artistDetails`, `albumDetails` | `{id}` → Artist/Album |
 | `recent` | `{limit}` (1–500) → song array (at most 500) |
 | `userPlaylists` | `{limit}` (1–500) → playlist array (at most 500) |
+| `savedAlbums` | `{cursor, limit}` (1–100) → `{items, nextCursor}`. Returns saved album summaries for the signed-in account. Requires `account` and `albumDetails` for the library entry. |
+| `albumSubscription` | `{id, operation}` → boolean. `status` reports whether the current account saved the album. `unsubscribe` removes it and returns true on success. |
+| `albumSubscribe` | `{id}` → boolean. Saves the album to the current account. Declare with `albumSubscription` to support toggling the saved state. |
 | `resolveStream` | `{id,quality}` → StreamDescriptor |
 | `lyrics` | `{id}` → `{assets:[...]}` |
 | `account` | `{}` → AccountProfile |
@@ -160,7 +169,12 @@ native IDs, not canonical IDs.
 | `share` | `{id,kind}` → nonempty string used as the share URL/text |
 | `matchSong` | Accepted capability, but no current host caller or defined argument/result parser |
 
-For boolean mutations, return `true`/`false` or `{success:true}`/`{success:false}`.
+For `savedAlbums`, the first request uses an empty cursor. Return an empty `nextCursor`
+on the last page. The host passes other cursor values back unchanged.
+Album subscription handlers must return a boolean. Reject failed status lookups
+instead of reporting `false`. Return `true` only when a mutation succeeds.
+
+For other boolean mutations, return `true`/`false` or `{success:true}`/`{success:false}`.
 The `like` list accepts fewer than 100,000 distinct nonempty IDs; reaching
 100,000 distinct entries fails the response. `playlistMutation.operation` is
 `add`, `remove`, `subscribe`, `unsubscribe`, or `delete`, with at most 1,000 song
@@ -315,8 +329,8 @@ original asset's raw text, or the first other nonempty asset if none exists,
 without format preference or lyric composition.
 
 For implementation details, see
-[`PluginProviderService`](../player-core/src/main/java/dev/t1m3/qplayer/plugin/PluginProviderService.java)
-and [`LyricParser`](../player-core/src/main/java/dev/t1m3/qplayer/lyric/LyricParser.java).
+[`PluginProviderService`](../kmp/core/src/main/java/dev/t1m3/qplayer/plugin/PluginProviderService.java)
+and [`LyricParser`](../kmp/core/src/main/java/dev/t1m3/qplayer/lyric/LyricParser.java).
 Provider-specific features such as Listen Together use ordinary plugin handlers,
 declarative UI and generic host services, not a host room protocol.
 The deprecated `listenTogether` capability is still accepted for existing
@@ -461,7 +475,8 @@ it and can resume a pending natural-end advance.
 
 `files.downloadCurrent` acts on the currently playing song, even if it belongs
 to another source. It closes the plugin dialog, opens the host quality sheet,
-then uses the selected source's `resolveStream` and the host save dialog.
+then uses the selected source's `resolveStream` and saves to the download folder
+configured in QPlayer. Available lyrics are saved alongside the audio.
 Local tracks use the host's local-copy path. It rejects when no current song
 exists. Cancellation, unavailable saving, or a superseding download request can
 resolve false; save/resolve failures can reject. Cover and lyrics are embedded
@@ -486,13 +501,13 @@ session at a time, with a 45-second timeout. Missing WebView support, concurrent
 sessions, timeout and invalid results reject the call.
 
 Android creates an empty HTML page with `originUrl` as its base URL, then runs
-the script. Desktop first navigates to `originUrl`, then prepares the script
-page at that origin. The script surface is hidden/noninteractive, not a login
-window. Plugins own SDK loading, initialization and result parsing. Browser
-subresource requests use the platform WebView, not `http.request`; they do not
-inherit its per-request domain/method/DNS/redirect enforcement. Treat `webAuth`
-as authority to run browser code at the granted origin, not as a restricted
-HTTP helper.
+the script. Desktop navigates to `originUrl` in a private WebView session and
+injects the script only after the page reports the expected origin. The session
+is hidden and separate from the interactive login window on both platforms.
+Plugins own SDK loading, initialization and result parsing. Browser subresources
+use the platform WebView and do not inherit `http.request` domain, method, DNS,
+or redirect checks. Treat `webAuth` as permission to run browser code at the
+granted origin, not as a restricted HTTP helper.
 
 ## Login and credentials
 
@@ -573,8 +588,8 @@ delete the plugin's credential keys.
 
 ## Declarative dialogs
 
-A plugin contributes no executable QML. It declares the `customUi` permission
-and entries in manifest `ui`; QPlayer renders their dialogs with host components:
+A plugin declares the `customUi` permission and entries in manifest `ui`.
+QPlayer renders their declarative dialogs with host components:
 
 ```json
 {"id":"preferences","placement":"settings","label":"Preferences","icon":"tune"}
@@ -638,7 +653,7 @@ including embedded newlines, so use separate nodes for separate blocks.
 Unknown node types, invalid known field values, duplicate input/switch IDs,
 and count/length violations fail normalization. Unknown extra object fields are
 ignored, not a supported extension mechanism. The host offers no plugin colors,
-images, markup, arbitrary geometry, or access to its QML scene.
+images, markup, arbitrary geometry, or access to its UI tree.
 
 A contribution's deprecated `source` is ignored by dialog execution. If an
 older manifest still names a source path, package verification nevertheless

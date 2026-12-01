@@ -6,7 +6,7 @@ name: Release
 # AppImage / Windows installer / macOS dmg) were removed: they failed on two of
 # the three runners and, with no desktop build of this fork to ship, only spent
 # runner time. Upstream also dropped its automatic test workflow and the release
-# test dependency; this fork's gate is `:app:testDebugUnitTest`, which the
+# test dependency; this fork's gate is `:androidApp:testDebugUnitTest`, which the
 # android job below runs before packaging.
 #
 # Following upstream's layout, the build job only uploads a workflow artifact and
@@ -23,7 +23,7 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v*-hifi']
   release:
     types: [published]
   workflow_dispatch:
@@ -66,25 +66,11 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # Explicit Maven cache (the JitPack engine artifacts + player-core install +
-      # deps land in ~/.m2). setup-gradle below handles the Gradle caches itself.
-      # Keyed per job like upstream, so a future job sharing this cache cannot
-      # race to save it and leave the loser's dependencies uncached.
-      - name: Cache Maven repository
-        uses: actions/cache@v5
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-m2-android-${{ hashFiles('**/pom.xml') }}
-          restore-keys: ${{ runner.os }}-m2-android-
-
       - uses: gradle/actions/setup-gradle@v5
 
-      # player-core now carries the host-drawn lyric classes (shared-lyric was
-      # merged in), so installing it is enough for the gradle build to resolve.
-      - name: Install player-core
-        run: |
-          mvn -q -B -N install
-          mvn -q -B -DskipTests install -f player-core/pom.xml
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platforms;android-37.2 build-tools;37.0.0 ndk;28.2.13676358 cmake;3.22.1
 
       - name: Decode keystore
         env:
@@ -99,9 +85,15 @@ jobs:
           fi
 
       - name: Build Android APK
+        working-directory: kmp
+        env:
+          TAG: ${{ inputs.release_tag || github.event.release.tag_name || github.ref_name }}
         run: |
-          chmod +x android-shell/gradlew
-          cd android-shell && ./gradlew --no-daemon :app:testDebugUnitTest ":app:assemble${ANDROID_VARIANT^}"
+          chmod +x gradlew
+          version=3.1.0-hifi
+          if [[ "$TAG" == v*-hifi ]]; then version="${TAG#v}"; fi
+          ./gradlew --no-daemon :core:test :androidApp:testDebugUnitTest ":androidApp:assemble${ANDROID_VARIANT^}" \
+            "-Pqplayer.version=$version" "-Pqplayer.androidBuildNumber=$GITHUB_RUN_NUMBER"
 
       - name: Stage APK
         # The file carries the release tag so a downloaded APK identifies itself;
@@ -110,9 +102,9 @@ jobs:
           TAG: ${{ inputs.release_tag || github.event.release.tag_name || github.ref_name }}
         run: |
           mkdir -p out
-          dir="android-shell/app/build/outputs/apk/$ANDROID_VARIANT"
-          apk="$dir/app-$ANDROID_VARIANT.apk"
-          [ -f "$apk" ] || apk="$dir/app-$ANDROID_VARIANT-unsigned.apk"
+          dir="kmp/androidApp/build/outputs/apk/$ANDROID_VARIANT"
+          apk="$dir/androidApp-$ANDROID_VARIANT.apk"
+          [ -f "$apk" ] || apk="$dir/androidApp-$ANDROID_VARIANT-unsigned.apk"
           [ -n "$TAG" ] || TAG=unreleased
           file="QHIFI-${TAG}"
           [ "$ANDROID_VARIANT" = release ] || file="$file-$ANDROID_VARIANT"

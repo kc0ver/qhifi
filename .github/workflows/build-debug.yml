@@ -19,29 +19,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses
-        run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platforms;android-37.2 build-tools;37.0.0 ndk;28.2.13676358 cmake;3.22.1
 
       - uses: gradle/actions/setup-gradle@v5
 
-      - name: Install player-core
-        run: |
-          mvn -B -N install
-          mvn -B -DskipTests install -f player-core/pom.xml
-
       - name: Build debug APK
+        working-directory: kmp
         run: |
-          chmod +x android-shell/gradlew
-          cd android-shell && ./gradlew --no-daemon --stacktrace --info :app:testDebugUnitTest :app:assembleDebug 2>&1
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace :core:test :androidApp:testDebugUnitTest :androidApp:assembleDebug
 
       - name: Upload artifact
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: qplayer-debug-apk
-          path: android-shell/app/build/outputs/apk/debug/app-debug.apk
+          name: qhifi-debug-apk
+          path: kmp/androidApp/build/outputs/apk/debug/androidApp-debug.apk
