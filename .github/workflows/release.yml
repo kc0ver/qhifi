@@ -90,7 +90,7 @@ jobs:
           TAG: ${{ inputs.release_tag || github.event.release.tag_name || github.ref_name }}
         run: |
           chmod +x gradlew
-          version=3.1.0-hifi
+          version=3.1.1-hifi
           if [[ "$TAG" == v*-hifi ]]; then version="${TAG#v}"; fi
           ./gradlew --no-daemon :core:test :androidApp:testDebugUnitTest ":androidApp:assemble${ANDROID_VARIANT^}" \
             "-Pqplayer.version=$version" "-Pqplayer.androidBuildNumber=$GITHUB_RUN_NUMBER"
@@ -105,6 +105,16 @@ jobs:
           dir="kmp/androidApp/build/outputs/apk/$ANDROID_VARIANT"
           apk="$dir/androidApp-$ANDROID_VARIANT.apk"
           [ -f "$apk" ] || apk="$dir/androidApp-$ANDROID_VARIANT-unsigned.apk"
+          if [[ "$ANDROID_VARIANT" == release && "$TAG" == v*-hifi ]]; then
+            # Match the certificate used by the published v2.3.1-hifi APK.
+            expected_cert=cdd5a26a1ad6cfd98424c2d7f1e18a6845f1a2d82e77c82ca074f1b87c5b1c69
+            certs=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk")
+            actual_cert=$(sed -n 's/.*certificate SHA-256 digest: //p' <<< "$certs")
+            if [[ "$actual_cert" != "$expected_cert" ]]; then
+              echo "::error::The release APK must use the published QHIFI signing certificate"
+              exit 1
+            fi
+          fi
           [ -n "$TAG" ] || TAG=unreleased
           file="QHIFI-${TAG}"
           [ "$ANDROID_VARIANT" = release ] || file="$file-$ANDROID_VARIANT"

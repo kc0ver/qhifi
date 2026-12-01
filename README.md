@@ -180,7 +180,7 @@ QHIFI 跟随上游 QPlayer 的版本号，版本格式为 `<上游版本>-hifi`�
 ### 下载与安装
 
 1. 从 [Releases](https://github.com/kc0ver/qhifi/releases) 下载最新的
-   `QHIFI-v<版本>.apk`，例如 `QHIFI-v3.1.0-hifi.apk`。
+   `QHIFI-v<版本>.apk`，例如 `QHIFI-v3.1.1-hifi.apk`。
 2. 允许未知来源安装并安装 APK。
 3. 首次启动时授予通知、媒体读取等必要权限；连接 USB DAC 时按系统弹窗授予 USB 访问权。
 
