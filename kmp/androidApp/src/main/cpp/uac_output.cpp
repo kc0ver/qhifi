@@ -878,7 +878,10 @@ void UacStream::setHardwareVolume(float volume) {
     if (raw == (int16_t) 0x8000) raw++;
     if (!writeVolumeRawAll(raw)) {
         LOGW("volume set %.1f dB incomplete", db);
+        return;
     }
+    // Hardware mode drives the DAC at unity PCM gain after a software-mode session.
+    setSoftwareVolume(1.0f);
 }
 
 void UacStream::setSoftwareVolume(float volume) {

@@ -57,6 +57,7 @@ data class SettingsState(
     val appearance: Appearance = Appearance(),
     val fontSelection: String = "",
     val bundledFontAvailable: Boolean = true,
+    val appVolumeAvailable: Boolean = true,
 ) {
     /** `settings.has(key)`. */
     fun has(key: String): Boolean = key in values
@@ -110,6 +111,9 @@ interface SettingsBridge {
 
     /** Persists the app volume (0..100) and applies it. */
     fun setAppVolume(percent: Int)
+
+    /** Sets the live DAC volume level (0..100) for the selected exclusive mode. */
+    fun setExclusiveVolume(percent: Int) {}
 
     /** Tells the core the OS theme, which `darkMode = System` resolves against. */
     fun setSystemDark(dark: Boolean)

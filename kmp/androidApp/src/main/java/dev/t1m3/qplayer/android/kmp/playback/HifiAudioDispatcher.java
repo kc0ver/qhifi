@@ -566,6 +566,14 @@ public final class HifiAudioDispatcher implements AudioBackend, HifiOutputContro
     }
 
     @Override
+    public boolean setExclusiveVolume(float hardwareGain, float softwareGain) {
+        AndroidDirectAudioBackend owner = volumeOwner();
+        if (owner == null) return false;
+        owner.setVolume(owner.hardwareVolumeActive() ? hardwareGain : softwareGain);
+        return true;
+    }
+
+    @Override
     public void setOnComplete(Runnable callback) {
         onComplete = callback;
     }
@@ -673,13 +681,8 @@ public final class HifiAudioDispatcher implements AudioBackend, HifiOutputContro
         boolean bitPerfectActive = effective == HifiOutputMode.EXCLUSIVE
                 && AudioOutputStatus.EXCLUSIVE_FULL.equals(exclusive)
                 && !base.resampled && !TubeToneSink.isColoring();
-        // A claim taken ahead of the first track is the volume owner even though
-        // the measurements above came from the framework path.
-        AndroidDirectAudioBackend owner = volumeOwner();
-        String volumeKind = owner != null ? owner.volumeKind() : base.volumeKind;
-        AudioOutputStatus status = AudioOutputStatus.withRouting(base, requested,
-                effective, exclusive, bitPerfectActive, fallback, volumeKind);
-        return status;
+        return AudioOutputStatus.withRouting(base, requested,
+                effective, exclusive, bitPerfectActive, fallback, volumeKind());
     }
 
     @Override
@@ -823,12 +826,11 @@ public final class HifiAudioDispatcher implements AudioBackend, HifiOutputContro
      *  nothing exclusive is claimed, so the framework route keeps its own level. */
     private AndroidDirectAudioBackend volumeOwner() {
         AndroidDirectAudioBackend backend;
-        boolean enabled;
         synchronized (lock) {
-            enabled = hifiEnabled;
             backend = direct;
+            // Disabling exclusive output lets the current direct track finish.
+            if (backend == null || (!hifiEnabled && active != backend)) return null;
         }
-        if (!enabled || backend == null) return null;
         return AudioOutputStatus.EXCLUSIVE_FULL.equals(backend.exclusiveState())
                 ? backend : null;
     }
@@ -919,6 +921,7 @@ public final class HifiAudioDispatcher implements AudioBackend, HifiOutputContro
      *  re-read with the chain status so the volume readout labels itself. A claim
      *  taken before playback already drives it, so the readout is live from the
      *  moment the DAC is held. */
+    @Override
     public String volumeKind() {
         AndroidDirectAudioBackend owner = volumeOwner();
         return owner != null ? owner.volumeKind() : "";

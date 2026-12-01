@@ -35,11 +35,10 @@ final class UsbIsoSink implements PcmSink {
      *  written onto it), 1 = the DAC's control is never written and the app
      *  attenuates digitally. Software is also the fallback whenever the DAC
      *  answers no volume control, whatever the mode asks for. */
-    private int volumeMode = 0;
-    private float lastVolume = 0.3f;
+    private volatile int volumeMode;
     private long framesWritten;
     private volatile String lastError = "";
-    private boolean opened;
+    private volatile boolean opened;
     /** 「胆味」音染，挂在送 USB 之前的一步；关闭时不分配也不计算。 */
     private final TubeToneSink tube = new TubeToneSink();
 
@@ -54,13 +53,12 @@ final class UsbIsoSink implements PcmSink {
 
     /** 0 = hardware-first (the app is the one writer of the DAC's control),
      *  1 = software-first (the DAC's control is never touched; its buttons act
-     *  as a pre-amp and the app attenuates digitally). Re-applies the last
-     *  level under the new mode at once. */
-    void setVolumeMode(int mode) {
+     *  as a pre-amp and the app attenuates digitally). */
+    synchronized void setVolumeMode(int mode) {
         int wanted = mode == 1 ? 1 : 0;
         if (wanted == volumeMode) return;
+        cancelPendingHardwareWrite();
         volumeMode = wanted;
-        applyVolume(lastVolume);
     }
 
     private boolean hardwareUsable() {
@@ -89,8 +87,9 @@ final class UsbIsoSink implements PcmSink {
      *  that answers none. The stream is stopped first: the control endpoint
      *  measurably drops requests while the isochronous stream runs, so a write
      *  issued before that would simply be lost. */
-    void releaseHardwareControl() {
+    synchronized void releaseHardwareControl() {
         if (!opened || volumeMode != 0 || !hardwareUsable()) return;
+        cancelPendingHardwareWrite();
         try {
             UacOutput.pause();
         } catch (Throwable ignored) {
@@ -105,13 +104,14 @@ final class UsbIsoSink implements PcmSink {
      *  deliberately leaves the DAC's control untouched: its buttons stay the
      *  only hardware writer (a pre-amp), and the app attenuates digitally on
      *  top. No shared control, no fight. */
-    private void applyVolume(float volume) {
-        lastVolume = Math.max(0f, Math.min(1f, volume));
+    private synchronized void applyVolume(float volume) {
+        if (!opened) return;
+        float level = Math.max(0f, Math.min(1f, volume));
         if (volumeMode == 0 && hardwareUsable()) {
-            scheduleHardwareWrite(lastVolume);
+            scheduleHardwareWrite(level);
             return;
         }
-        try { UacOutput.setSoftwareVolume(lastVolume); } catch (Throwable ignored) { }
+        try { UacOutput.setSoftwareVolume(level); } catch (Throwable ignored) { }
     }
 
     /**
@@ -125,6 +125,7 @@ final class UsbIsoSink implements PcmSink {
      */
     private final android.os.Handler volumeWriter =
             new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable writeTrailingVolume = this::flushTrailingVolume;
     private long lastHardwareWriteMs;
     private float trailingVolume = Float.NaN;
     private boolean trailingScheduled;
@@ -132,18 +133,27 @@ final class UsbIsoSink implements PcmSink {
     private void scheduleHardwareWrite(float volume) {
         long now = android.os.SystemClock.elapsedRealtime();
         if (now - lastHardwareWriteMs >= 150L) {
+            cancelPendingHardwareWrite();
             writeHardwareNow(volume);
             return;
         }
         trailingVolume = volume;
         if (trailingScheduled) return;
         trailingScheduled = true;
-        volumeWriter.postDelayed(() -> {
-            trailingScheduled = false;
-            float value = trailingVolume;
-            trailingVolume = Float.NaN;
-            if (!Float.isNaN(value) && opened) writeHardwareNow(value);
-        }, 160L);
+        volumeWriter.postDelayed(writeTrailingVolume, 160L);
+    }
+
+    private synchronized void flushTrailingVolume() {
+        trailingScheduled = false;
+        float value = trailingVolume;
+        trailingVolume = Float.NaN;
+        if (!Float.isNaN(value) && volumeModeIsHardware()) writeHardwareNow(value);
+    }
+
+    private void cancelPendingHardwareWrite() {
+        volumeWriter.removeCallbacks(writeTrailingVolume);
+        trailingScheduled = false;
+        trailingVolume = Float.NaN;
     }
 
     private void writeHardwareNow(float volume) {
@@ -341,8 +351,11 @@ final class UsbIsoSink implements PcmSink {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        cancelPendingHardwareWrite();
+        lastHardwareWriteMs = 0L;
         if (opened) {
+            opened = false;
             try {
                 UacOutput.close();
             } catch (Throwable ignored) {
@@ -356,6 +369,5 @@ final class UsbIsoSink implements PcmSink {
         }
         connection = null;
         device = null;
-        opened = false;
     }
 }

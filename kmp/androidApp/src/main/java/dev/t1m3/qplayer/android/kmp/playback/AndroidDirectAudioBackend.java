@@ -159,16 +159,10 @@ final class AndroidDirectAudioBackend implements AudioBackend {
         followSampleRate = on;
     }
 
-    /** 0 = drive the DAC's own control (samples at full scale), 1 = hold the DAC
-     *  at max and attenuate digitally. The sink applies it to the live stream. */
+    /** Select the control before the caller applies the stored level for that mode. */
     void setVolumeMode(int mode) {
         if (sink instanceof UsbIsoSink) {
             ((UsbIsoSink) sink).setVolumeMode(mode);
-            float volume;
-            synchronized (lock) {
-                volume = volumePercent / 100f;
-            }
-            sink.setVolume(volume);
         }
     }
 

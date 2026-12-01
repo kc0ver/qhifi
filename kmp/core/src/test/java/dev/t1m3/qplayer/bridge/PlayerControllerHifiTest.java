@@ -8,6 +8,8 @@ import dev.t1m3.qplayer.audio.HifiOutputControl;
 import dev.t1m3.qplayer.audio.HifiOutputMode;
 import dev.t1m3.qplayer.netease.NeteaseClient;
 import dev.t1m3.qplayer.settings.SettingsCatalog;
+import dev.t1m3.qplayer.settings.SettingsCore;
+import dev.t1m3.qplayer.settings.SettingsStore;
 import dev.t1m3.qplayer.store.AppDirs;
 import org.junit.Rule;
 import org.junit.Test;
@@ -15,7 +17,9 @@ import org.junit.rules.TemporaryFolder;
 
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -289,6 +293,77 @@ public class PlayerControllerHifiTest {
         }
     }
 
+    @Test
+    public void volumeKeysAndSlidersCannotWriteTheOtherRoute() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCacheBase = AppDirs.cacheBase();
+        PlayerController controller = null;
+        try {
+            Path base = temporaryFolder.newFolder("hifi-input").toPath();
+            AppDirs.setBase(base.toString());
+            AppDirs.setCacheBase(base.resolve("cache").toString());
+            VolumeProbeBackend backend = new VolumeProbeBackend();
+            controller = new PlayerController(backend, track -> { }, NeteaseClient.INSTANCE);
+            SettingsCore settings = new SettingsCore();
+            VolumeSettingsStore store = new VolumeSettingsStore();
+            settings.attach(controller);
+            settings.load(store, SettingsCatalog.ANDROID);
+
+            settings.setAppVolume(72);
+            assertEquals(0.72f, backend.level, 1e-6);
+            settings.put(SettingsCatalog.HIFI_ENABLED_KEY, true);
+            // A status refresh can lag behind the DAC claim or loss.
+            controller.hifiVolumeKind.set("software");
+            assertFalse(settings.isAppVolumeAvailable());
+            assertFalse(settings.adjustExclusiveVolume(true));
+            settings.previewAppVolume(0.9f);
+            settings.setAppVolume(90);
+            assertEquals(0.72f, backend.level, 1e-6);
+            assertEquals(72, store.getInt("volume", -1));
+
+            backend.exclusive = true;
+            controller.hifiVolumeKind.set("");
+            assertTrue(settings.adjustExclusiveVolume(true));
+            assertEquals(0.36f, backend.level, 1e-6);
+            assertEquals(36, store.getInt("hifiExclusiveVolume", -1));
+
+            backend.digital = true;
+            settings.put(SettingsCatalog.HIFI_VOLUME_MODE_KEY, SettingsCatalog.VOLUME_MODE_SOFTWARE);
+            assertTrue(settings.setExclusiveVolume(50));
+            assertEquals(0.125f, backend.level, 1e-6);
+            assertEquals(50, store.getInt("hifiExclusiveVolumeSoftware", -1));
+            settings.setAppVolume(90);
+            assertEquals(0.125f, backend.level, 1e-6);
+
+            backend.digital = false;
+            settings.put(SettingsCatalog.HIFI_VOLUME_MODE_KEY, SettingsCatalog.VOLUME_MODE_HARDWARE);
+            assertEquals(0.36f, backend.level, 1e-6);
+            backend.exclusive = false;
+            assertFalse(settings.setExclusiveVolume(80));
+            assertEquals(36, store.getInt("hifiExclusiveVolume", -1));
+            settings.put(SettingsCatalog.HIFI_ENABLED_KEY, false);
+            assertTrue(settings.isAppVolumeAvailable());
+            assertEquals(0.72f, backend.level, 1e-6);
+        } finally {
+            if (controller != null) controller.shutdownAsync().join();
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCacheBase);
+        }
+    }
+
+    private static final class VolumeSettingsStore implements SettingsStore {
+        private final Map<String, Object> values = new HashMap<>();
+
+        @Override public boolean getBool(String key, boolean def) { return (Boolean) values.getOrDefault(key, def); }
+        @Override public int getInt(String key, int def) { return (Integer) values.getOrDefault(key, def); }
+        @Override public String getString(String key, String def) { return (String) values.getOrDefault(key, def); }
+        @Override public boolean has(String key) { return values.containsKey(key); }
+        @Override public void putBool(String key, boolean value) { values.put(key, value); }
+        @Override public void putInt(String key, int value) { values.put(key, value); }
+        @Override public void putString(String key, String value) { values.put(key, value); }
+        @Override public void putBatch(Map<String, Object> batch) { values.putAll(batch); }
+    }
+
     /** The refresh runs off the render thread, so a test has to drain the UI
      *  queue itself — the app's own render loop is what normally does it. */
     private static void awaitHifi(PlayerController controller, Condition done)
@@ -334,6 +409,12 @@ public class PlayerControllerHifiTest {
         @Override public boolean softwareVolumeActive() { return digital; }
 
         @Override public boolean exclusiveLevelActive() { return exclusive; }
+
+        @Override public boolean setExclusiveVolume(float hardwareGain, float softwareGain) {
+            if (!exclusive) return false;
+            level = digital ? softwareGain : hardwareGain;
+            return true;
+        }
 
         @Override public List<AudioOutputDevice> outputDevices() {
             return Arrays.asList(new AudioOutputDevice("", "自动（系统默认）",

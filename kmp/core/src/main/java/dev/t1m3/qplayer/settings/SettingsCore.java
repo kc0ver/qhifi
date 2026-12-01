@@ -299,21 +299,46 @@ public final class SettingsCore implements LyricSettings {
         apply(spec, v);
     }
 
-    /** Persist and apply the app-local gain used by the player chrome. The gain
-     *  belongs to whichever route owns the output right now: while the app's own
-     *  USB stream holds it, the framework's stored level is deliberately left
-     *  alone — writing the exclusive number into it is exactly how the level set
-     *  on one route came back as the other's attenuation after a switch. */
+    /** The upstream app gain is available only in system mode. */
+    public boolean isAppVolumeAvailable() {
+        return !bool(SettingsCatalog.HIFI_ENABLED_KEY)
+                && (controller == null || (!Boolean.TRUE.equals(controller.hifiEnabled.peek())
+                && !controller.isExclusiveVolumeActive()));
+    }
+
+    /** Preview upstream app gain while its slider is dragged. */
+    public void previewAppVolume(float level) {
+        if (controller != null && isAppVolumeAvailable()) controller.restoreFrameworkVolume(level);
+    }
+
+    /** Persist the upstream app gain separately from the two exclusive levels. */
     public void setAppVolume(int percent) {
+        if (!isAppVolumeAvailable()) return;
         int clamped = Math.max(0, Math.min(100, percent));
-        boolean exclusive = controller != null && !controller.hifiVolumeKind.peek().isEmpty();
-        Property<Integer> target = exclusive ? activeExclusiveVolume() : appVolume;
-        if (clamped == target.peek()) return;
-        target.set(clamped);
-        if (store != null) {
-            store.putInt(exclusive ? activeExclusiveVolumeKey() : APP_VOLUME_KEY, clamped);
+        if (clamped != appVolume.peek()) {
+            appVolume.set(clamped);
+            if (store != null) store.putInt(APP_VOLUME_KEY, clamped);
         }
-        if (controller != null) controller.setVolume(clamped / 100f);
+        if (controller != null) controller.restoreFrameworkVolume(clamped / 100f);
+    }
+
+    /** Move one volume-key step from the selected DAC mode's level. */
+    public boolean adjustExclusiveVolume(boolean louder) {
+        if (controller == null) return false;
+        float step = louder ? 1f / 16f : -1f / 16f;
+        return setExclusiveVolume(Math.round((controller.exclusiveVolumeValue() + step) * 100f));
+    }
+
+    /** Persist the change only after the exclusive output accepts it. */
+    public boolean setExclusiveVolume(int percent) {
+        int clamped = Math.max(0, Math.min(100, percent));
+        if (controller == null || !controller.setExclusiveVolume(clamped / 100f)) return false;
+        Property<Integer> target = activeExclusiveVolume();
+        if (clamped != target.peek()) {
+            target.set(clamped);
+            if (store != null) store.putInt(activeExclusiveVolumeKey(), clamped);
+        }
+        return true;
     }
 
     /** The exclusive level store for the mode currently selected: each mode keeps
@@ -665,7 +690,7 @@ public final class SettingsCore implements LyricSettings {
                 controller.setHifiFollowSampleRate(bool(SettingsCatalog.HIFI_FOLLOW_RATE_KEY));
                 break;
             case SettingsCatalog.HIFI_VOLUME_MODE_KEY:
-                // Remember the mode first: setAppVolume routes
+                // Remember the mode first: setExclusiveVolume routes
                 // their writes to that mode's own level store.
                 volumeMode = intOf(SettingsCatalog.HIFI_VOLUME_MODE_KEY)
                         == SettingsCatalog.VOLUME_MODE_SOFTWARE

@@ -24,7 +24,6 @@ import top.yukonga.miuix.kmp.basic.Slider
 @Composable
 internal fun HifiSettings(bridge: PlayerBridge, settings: SettingsState) {
     val output by bridge.playback.state.collectDerived { it.hifi }
-    val volume by bridge.playback.state.collectDerived { it.volume }
     LaunchedEffect(bridge) { bridge.playback.refreshHifiOutput() }
     if (!output.supported) return
 
@@ -37,24 +36,7 @@ internal fun HifiSettings(bridge: PlayerBridge, settings: SettingsState) {
             onClick = bridge.playback::refreshHifiOutput,
         )
     }
-    if (output.volumeKind.isNotEmpty() && output.enabled) {
-        CaptionedCard(bridge.text("settings.volume.title")) {
-            SettingRowFrame(
-                title = bridge.text(if (output.volumeKind == "hardware")
-                    "settings.hifiVolumeMode.hardware" else "settings.hifiVolumeMode.software"),
-                value = "${(volume * 100).roundToInt()}%",
-                icon = "volume_up",
-                clickable = false,
-            )
-            Slider(
-                value = volume * 100,
-                onValueChange = { bridge.settings.setAppVolume(it.roundToInt()) },
-                valueRange = 0f..100f,
-                steps = 99,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Ui.space4),
-            )
-        }
-    }
+    HifiVolumeControl(bridge, output.volumeKind)
     MiuixDialog(
         show = output.devicePickerOpen,
         onDismissRequest = bridge.playback::closeHifiDevicePicker,
@@ -116,11 +98,29 @@ internal fun HifiChainRows(bridge: PlayerBridge, output: HifiOutput, settings: S
 
 @Composable
 fun HifiVolumeHud(bridge: PlayerBridge, modifier: Modifier = Modifier, onAdjust: () -> Unit) {
+    val kind by bridge.playback.state.collectDerived { it.hifi.volumeKind }
+    HifiVolumeControl(
+        bridge,
+        kind,
+        modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = Ui.space4),
+        onAdjust,
+    )
+}
+
+@Composable
+private fun HifiVolumeControl(
+    bridge: PlayerBridge,
+    kind: String,
+    modifier: Modifier = Modifier,
+    onAdjust: () -> Unit = {},
+) {
+    if (kind.isEmpty()) return
     val volume by bridge.playback.state.collectDerived { it.volume }
-    Column(modifier.padding(horizontal = Ui.space4).widthIn(max = 360.dp).fillMaxWidth()) {
+    val title = bridge.text(if (kind == "hardware") "settings.hifiVolume.hardware" else "settings.hifiVolume.software")
+    Column(modifier) {
         SettingCard {
             SettingRowFrame(
-                title = bridge.text("settings.volume.title"),
+                title = title,
                 value = (volume * 100).roundToInt().toString() + "%",
                 icon = "volume_up",
                 clickable = false,
@@ -128,12 +128,16 @@ fun HifiVolumeHud(bridge: PlayerBridge, modifier: Modifier = Modifier, onAdjust:
             Slider(
                 value = volume * 100,
                 onValueChange = {
-                    bridge.settings.setAppVolume(it.roundToInt())
+                    bridge.settings.setExclusiveVolume(it.roundToInt())
                     onAdjust()
                 },
                 valueRange = 0f..100f,
                 steps = 99,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Ui.space4),
+                modifier = Modifier.fillMaxWidth().padding(
+                    start = Ui.space4,
+                    end = Ui.space4,
+                    bottom = Ui.space3,
+                ),
             )
         }
     }

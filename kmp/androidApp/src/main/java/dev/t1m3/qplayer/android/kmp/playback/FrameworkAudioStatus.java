@@ -85,7 +85,7 @@ final class FrameworkAudioStatus {
                 resampled, bitPerfectSupported, false,
                 bitPerfectSupported ? "" : I18n.tr("settings.hifiChain.reason.usbRequired"),
                 HifiOutputMode.SYSTEM, HifiOutputMode.SYSTEM,
-                AudioOutputStatus.EXCLUSIVE_NONE, "", "software");
+                AudioOutputStatus.EXCLUSIVE_NONE, "", "");
     }
 
     boolean sourceFormatPending(String src) {

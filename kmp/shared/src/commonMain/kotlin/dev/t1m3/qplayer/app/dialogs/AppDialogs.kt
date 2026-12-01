@@ -1,7 +1,10 @@
 package dev.t1m3.qplayer.app.dialogs
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.shell.AppDialog
 import dev.t1m3.qplayer.app.shell.PageHost
 
@@ -21,8 +24,12 @@ fun AppDialogs(host: PageHost, open: AppDialog?, onDismiss: () -> Unit) {
         DialogInsets.bottom = bottom
     }
 
+    val appVolumeAvailable by host.bridge.settings.state.collectDerived { it.appVolumeAvailable }
+    LaunchedEffect(open, appVolumeAvailable) {
+        if (open == AppDialog.Volume && !appVolumeAvailable) onDismiss()
+    }
     LoginDialog(host, active = open == AppDialog.Login, onDismiss = onDismiss)
-    VolumeDialog(host, active = open == AppDialog.Volume, onDismiss = onDismiss)
+    VolumeDialog(host, active = open == AppDialog.Volume && appVolumeAvailable, onDismiss = onDismiss)
     SleepTimerDialog(host, active = open == AppDialog.SleepTimer, onDismiss = onDismiss)
     SongArtistsDialog(host)
     PluginDialogs(host)

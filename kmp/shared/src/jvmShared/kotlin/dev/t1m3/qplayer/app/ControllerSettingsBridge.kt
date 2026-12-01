@@ -75,6 +75,7 @@ internal class ControllerSettingsBridge(
             colorPickerKey = sc.colorPickerKey.peek().orEmpty(),
             availableFontFamilies = fontFamilies.map(sc.availableFontFamilies.peek()),
             appVolume = sc.appVolume.peek() ?: 80,
+            appVolumeAvailable = sc.isAppVolumeAvailable,
             bundledFontAvailable = sc.isBundledFontAvailable,
             resolvedDark = sc.resolvedDark.peek() == true,
             fontSelection = sc.fontSelection(),
@@ -143,6 +144,7 @@ internal class ControllerSettingsBridge(
     override fun openColorPicker(key: String) = core.act { sc.openColorPicker(key) }
     override fun closeColorPicker() = core.act { sc.colorPickerKey.set("") }
     override fun setAppVolume(percent: Int) = core.act { sc.setAppVolume(percent) }
+    override fun setExclusiveVolume(percent: Int) = core.act { sc.setExclusiveVolume(percent) }
     override fun setSystemDark(dark: Boolean) = core.act { sc.setSystemDark(dark) }
 
     override fun exportSettings(password: CharArray) {

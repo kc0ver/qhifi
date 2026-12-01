@@ -46,6 +46,7 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
 
     /** Owner thread, under the controller lock. */
     fun publish() {
+        val exclusiveVolumeKind = c.exclusiveVolumeKind()
         mutable.value = PlaybackState(
             title = c.title.peek().orEmpty(),
             artist = c.artist.peek().orEmpty(),
@@ -64,12 +65,12 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
             coverPath = c.coverPath.peek().orEmpty(),
             coverUrl = c.coverUrl.peek().orEmpty(),
             cover = c.coverBytes.peek(),
-            volume = c.volume.peek() ?: 0.8f,
+            volume = if (exclusiveVolumeKind.isNotEmpty()) c.exclusiveVolumeValue() else c.volume.peek() ?: 0.8f,
             playMode = c.playMode.peek() ?: 0,
             currentLiked = c.currentLiked.peek() == true,
             currentLikeable = c.currentLikeable.peek() == true,
             sleepTimerRemainingMinutes = c.sleepTimerRemainingMinutes.peek() ?: 0,
-            hifi = if (c.hifiSupported.peek() == true) HifiOutput(
+            hifi = if (c.hifiSupported.peek() == true || exclusiveVolumeKind.isNotEmpty()) HifiOutput(
                 supported = true,
                 enabled = c.hifiEnabled.peek() == true,
                 requestedMode = c.hifiOutputMode.peek() ?: 0,
@@ -87,7 +88,7 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
                 usbPresent = c.hifiUsbDevicePresent.peek() == true,
                 reason = c.hifiReason.peek().orEmpty(),
                 uacVersion = c.hifiUacVersion.peek().orEmpty(),
-                volumeKind = c.hifiVolumeKind.peek().orEmpty(),
+                volumeKind = exclusiveVolumeKind,
                 devices = hifiDevices.map(c.hifiDevices.peek()),
                 devicePickerOpen = devicePickerOpen,
             ) else HifiOutput(),
@@ -100,7 +101,7 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
     override fun seek(positionMs: Long) = core.act { c.seek(positionMs) }
     override fun cyclePlayMode() = core.act { c.cyclePlayMode() }
     override fun setPlayMode(mode: Int) = core.act { c.setPlayMode(mode) }
-    override fun setVolume(volume: Float) = core.act { c.setVolume(volume) }
+    override fun setVolume(volume: Float) = core.act { core.settingsCore.previewAppVolume(volume) }
     override fun toggleLike() = core.act { c.toggleLike() }
     override fun setSleepTimer(minutes: Int) = core.act { c.setSleepTimer(minutes) }
     override fun playQueueIndex(index: Int) = core.act { c.playQueueIndex(index) }

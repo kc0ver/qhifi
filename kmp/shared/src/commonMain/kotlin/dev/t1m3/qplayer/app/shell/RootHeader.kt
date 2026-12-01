@@ -73,7 +73,7 @@ fun RootHeader(
                         modifier = Modifier.semantics { contentDescription = temperaLabel },
                     )
                 }
-                if (!system.isDesktop) {
+                if (!system.isDesktop && settings.appVolumeAvailable) {
                     val volume = settings.appVolume
                     GlyphIconButton(
                         icon = when {

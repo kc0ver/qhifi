@@ -3427,21 +3427,26 @@ public final class PlayerController {
     /** The level that drives whatever route owns the output right now: the
      *  exclusive stream's own (per its volume mode), or the framework path's. */
     private float activeLevel() {
-        return exclusiveRouteOwns() ? activeExclusiveLevel() : frameworkVolume;
+        return isExclusiveVolumeActive() ? exclusiveVolumeValue() : frameworkVolume;
     }
 
     /** The exclusive level of the mode currently selected — hardware and software
      *  remember separate numbers. */
-    private float activeExclusiveLevel() {
+    public float exclusiveVolumeValue() {
         return hifiVolumeMode == SettingsCatalog.VOLUME_MODE_SOFTWARE
                 ? exclusiveSoftwareVolume : exclusiveHardwareVolume;
     }
 
     /** True while the app's own USB stream — not the framework's mixed path —
      *  holds the output, so the slider is on the exclusive route's level. */
-    private boolean exclusiveRouteOwns() {
+    public boolean isExclusiveVolumeActive() {
         HifiOutputControl hifi = hifiControl();
         return hifi != null && hifi.exclusiveLevelActive();
+    }
+
+    public String exclusiveVolumeKind() {
+        HifiOutputControl hifi = hifiControl();
+        return hifi == null ? "" : hifi.volumeKind();
     }
 
     /** Exponent of the perceptual volume curve: gain = position ^ gamma. gamma=3
@@ -6909,12 +6914,8 @@ public final class PlayerController {
     public void setVolume(float v) {
         synchronized (ControllerLock.MONITOR) {
             float clamped = Math.max(0f, Math.min(1f, v));
-            if (exclusiveRouteOwns()) {
-                if (hifiVolumeMode == SettingsCatalog.VOLUME_MODE_SOFTWARE) {
-                    exclusiveSoftwareVolume = clamped;
-                } else {
-                    exclusiveHardwareVolume = clamped;
-                }
+            if (isExclusiveVolumeActive()) {
+                rememberExclusiveVolume(clamped);
             } else {
                 frameworkVolume = clamped;
             }
@@ -6923,11 +6924,33 @@ public final class PlayerController {
         }
     }
 
+    /** Adjust the exclusive level only when the DAC still owns the route. */
+    public boolean setExclusiveVolume(float level) {
+        synchronized (ControllerLock.MONITOR) {
+            HifiOutputControl hifi = hifiControl();
+            if (hifi == null) return false;
+            float clamped = clampGain(level);
+            float fade = clampGain(currentFadeGain());
+            if (!hifi.setExclusiveVolume(clamped * fade, volumeGain(clamped) * fade)) return false;
+            rememberExclusiveVolume(clamped);
+            volume.set(clamped);
+            return true;
+        }
+    }
+
+    private void rememberExclusiveVolume(float level) {
+        if (hifiVolumeMode == SettingsCatalog.VOLUME_MODE_SOFTWARE) {
+            exclusiveSoftwareVolume = level;
+        } else {
+            exclusiveHardwareVolume = level;
+        }
+    }
+
     /** Restore the stored system level without changing the active DAC level. */
     public void restoreFrameworkVolume(float level) {
         synchronized (ControllerLock.MONITOR) {
             frameworkVolume = Math.max(0f, Math.min(1f, level));
-            if (!exclusiveRouteOwns()) {
+            if (!isExclusiveVolumeActive()) {
                 applyEffectiveVolume(currentFadeGain());
                 volume.set(frameworkVolume);
             }
@@ -7177,7 +7200,7 @@ public final class PlayerController {
         // The exclusive route can hold the DAC (and thus the slider) before the
         // first track ever plays. Move the slider onto that route's own level and
         // put the level on the DAC now, so it can be preset without playback.
-        if (exclusiveRouteOwns()) {
+        if (isExclusiveVolumeActive()) {
             applyEffectiveVolume(currentFadeGain());
             volume.set(activeLevel());
         }

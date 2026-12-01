@@ -77,6 +77,16 @@ public interface HifiOutputControl {
         return false;
     }
 
+    /** The live exclusive volume control, or an empty string when the system owns volume. */
+    default String volumeKind() {
+        return "";
+    }
+
+    /** Apply the gain for the DAC's current mode. Return false if no exclusive route can accept it. */
+    default boolean setExclusiveVolume(float hardwareGain, float softwareGain) {
+        return false;
+    }
+
     /** Diagnostic for the {@code focusdump} debug command: the audio-focus state
      *  the active backend currently holds (focus, pending call resume, call mode).
      *  Empty on hosts with no audio focus. */

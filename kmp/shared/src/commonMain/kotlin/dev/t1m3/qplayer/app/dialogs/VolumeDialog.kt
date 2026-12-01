@@ -36,7 +36,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun VolumeDialog(host: PageHost, active: Boolean, onDismiss: () -> Unit) {
     val bridge = host.bridge
-    val appVolume by bridge.playback.state.collectDerived { (it.volume * 100).roundToInt() }
+    val appVolume by bridge.settings.state.collectDerived { it.appVolume }
     var previousVolume by remember { mutableIntStateOf(80) }
     var sliderValue by remember { mutableFloatStateOf(appVolume.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
@@ -68,7 +68,7 @@ internal fun VolumeDialog(host: PageHost, active: Boolean, onDismiss: () -> Unit
                     else -> "volume_up"
                 },
                 onClick = {
-                    val current = (bridge.playback.state.value.volume * 100).roundToInt()
+                    val current = bridge.settings.state.value.appVolume
                     if (current > 0) {
                         previousVolume = current
                         bridge.settings.setAppVolume(0)

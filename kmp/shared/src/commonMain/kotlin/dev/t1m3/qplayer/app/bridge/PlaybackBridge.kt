@@ -90,7 +90,7 @@ interface PlaybackBridge {
     /** @param mode one of [PlayMode] */
     fun setPlayMode(mode: Int)
 
-    /** Live gain while a volume slider moves (value / 100). Persist on release with [SettingsBridge.setAppVolume]. */
+    /** Preview system-route app gain while its slider moves. Persist with [SettingsBridge.setAppVolume]. */
     fun setVolume(volume: Float)
 
     fun refreshHifiOutput() {}

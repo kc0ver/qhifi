@@ -67,6 +67,7 @@ import dev.t1m3.qplayer.app.LocalLyricFontFamily
 import dev.t1m3.qplayer.app.QPlayerApp
 import dev.t1m3.qplayer.app.QPlayerTheme
 import dev.t1m3.qplayer.app.bridge.Insets
+import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.player.lyrics.JvmLyricScene
 import dev.t1m3.qplayer.app.player.lyrics.JvmTemperaScene
 import dev.t1m3.qplayer.app.rememberLyricFontFamily
@@ -75,7 +76,6 @@ import dev.t1m3.qplayer.app.shell.ShellInsets
 import dev.t1m3.qplayer.lyric.tempera.TemperaCompositor
 import dev.t1m3.qplayer.settings.SettingsCatalog
 import java.util.Locale
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -120,15 +120,17 @@ class MainActivity : ComponentActivity() {
         if (!volumeKey) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_UP && consumedVolumeKeys.remove(key)) return true
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
-        if (event.repeatCount == 0 && app.audioBackend.ownsOutputVolume()) consumedVolumeKeys.add(key)
+        if (event.repeatCount == 0) {
+            consumedVolumeKeys.remove(key)
+            if (app.audioBackend.ownsOutputVolume()) consumedVolumeKeys.add(key)
+        }
         if (key !in consumedVolumeKeys) return super.dispatchKeyEvent(event)
-        app.ownerTasks.execute {
-            if (!app.audioBackend.ownsOutputVolume()) return@execute
-            val current = app.bridge.controller.volumeValue()
-            val delta = if (key == KeyEvent.KEYCODE_VOLUME_UP) 1f / 16f else -1f / 16f
-            val next = ((current + delta).coerceIn(0f, 1f) * 100).roundToInt()
-            app.settingsCore.setAppVolume(next)
-            runOnUiThread { if (!isDestroyed) volumeHudRevision++ }
+        if (event.repeatCount % 4 == 0) {
+            app.ownerTasks.execute {
+                if (app.settingsCore.adjustExclusiveVolume(key == KeyEvent.KEYCODE_VOLUME_UP)) {
+                    runOnUiThread { if (!isDestroyed) volumeHudRevision++ }
+                }
+            }
         }
         return true
     }
@@ -158,9 +160,13 @@ class MainActivity : ComponentActivity() {
                     if (exclusiveEnabled) requestDacBatteryExemption()
                 }
                 var showVolumeHud by remember { mutableStateOf(false) }
+                val exclusiveVolumeKind by bridge.playback.state.collectDerived { it.hifi.volumeKind }
+                LaunchedEffect(exclusiveVolumeKind) {
+                    if (exclusiveVolumeKind.isEmpty()) volumeHudRevision = 0
+                }
                 LaunchedEffect(volumeHudRevision) {
-                    if (volumeHudRevision == 0) return@LaunchedEffect
-                    showVolumeHud = true
+                    showVolumeHud = volumeHudRevision != 0
+                    if (!showVolumeHud) return@LaunchedEffect
                     delay(2200)
                     showVolumeHud = false
                 }
@@ -213,10 +219,11 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.fillMaxSize()) {
                         QPlayerApp(bridge = bridge, insets = insets, lyricScene = JvmLyricScene,
                             temperaScene = temperaScene.content)
-                        if (showVolumeHud && exclusiveEnabled) {
+                        if (showVolumeHud && exclusiveVolumeKind.isNotEmpty()) {
                             HifiVolumeHud(
                                 bridge,
-                                Modifier.align(Alignment.BottomCenter).padding(bottom = insets.bottom + 20.dp),
+                                Modifier.align(Alignment.TopCenter)
+                                    .padding(start = insets.left, top = insets.top + 10.dp, end = insets.right),
                                 onAdjust = { volumeHudRevision++ },
                             )
                         }
@@ -279,6 +286,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        consumedVolumeKeys.clear()
         startupResumed = false
         super.onPause()
     }
