@@ -56,7 +56,6 @@ fun SettingsPanel(
         }
 
         if (category == "hifi") HifiSettings(bridge, settings)
-        if (category == "about") SettingsBackupCard(bridge)
 
         if (category == "about" && credentials.ownerOnlyFallback) {
             SettingCard {
@@ -157,5 +156,7 @@ fun SettingsPanel(
         groups.forEach { group ->
             key(group.id) { SettingGroup(group, settings, bridge) }
         }
+
+        if (category == "local") SettingsBackupCard(bridge)
     }
 }

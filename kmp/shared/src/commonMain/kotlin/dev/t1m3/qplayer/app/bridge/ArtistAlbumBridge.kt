@@ -20,6 +20,11 @@ data class ArtistDetailState(
     val loading: Boolean = false,
     val songs: List<SongItem> = emptyList(),
     val albums: List<AlbumItem> = emptyList(),
+    val allSongs: List<SongItem> = emptyList(),
+    val supportsAllSongs: Boolean = false,
+    val totalSongCount: Int = 0,
+    val songsHasMore: Boolean = false,
+    val songsLoadingMore: Boolean = false,
 )
 
 /**
@@ -43,8 +48,6 @@ data class AlbumDetailState(
     val publishYear: String = "",
     val loading: Boolean = false,
     val tracks: List<SongItem> = emptyList(),
-    val canDownload: Boolean = false,
-    val downloading: Boolean = false,
     val subscribed: Boolean = false,
     val subscriptionAvailable: Boolean = false,
     val subscriptionEnabled: Boolean = false,
@@ -61,8 +64,12 @@ interface ArtistAlbumBridge {
     /** Plays [ArtistDetailState.songs] from [index]. */
     fun playArtistSong(index: Int)
 
+    fun playArtistAllSong(index: Int)
+
+    /** Loads the next page of tracks for the open plugin artist. */
+    fun loadMoreArtistSongs()
+
     /** Plays [AlbumDetailState.tracks] from [index]. */
     fun playAlbumTrack(index: Int)
-    fun downloadAlbum()
     fun toggleAlbumSubscription()
 }

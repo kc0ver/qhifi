@@ -1361,12 +1361,12 @@ public class PlayerControllerPlaybackTest {
             controller.playQueueIndex(1);
             assertTrue("the outgoing track's lyrics must be cleared",
                     controller.lyrics.peek().isEmpty());
-            assertTrue("show the centered cover while the next track's lyrics load",
+            assertTrue("show the cover while the next track's lyrics load",
                     controller.lyricsCoverOnly.peek());
 
             release.countDown();
             long deadline = System.currentTimeMillis() + ASYNC_FADE_TIMEOUT_MS;
-            while (controller.lyricsCoverOnly.peek() && System.currentTimeMillis() < deadline) {
+            while (controller.lyrics.peek().isEmpty() && System.currentTimeMillis() < deadline) {
                 Thread.sleep(10L);
             }
             assertFalse("return to the lyric layout once the new lyrics arrive",
