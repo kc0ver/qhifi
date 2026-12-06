@@ -90,7 +90,7 @@ jobs:
           TAG: ${{ inputs.release_tag || github.event.release.tag_name || github.ref_name }}
         run: |
           chmod +x gradlew
-          version=3.1.1-hifi
+          version=3.2.2-hifi
           if [[ "$TAG" == v*-hifi ]]; then version="${TAG#v}"; fi
           ./gradlew --no-daemon :core:test :androidApp:testDebugUnitTest ":androidApp:assemble${ANDROID_VARIANT^}" \
             "-Pqplayer.version=$version" "-Pqplayer.androidBuildNumber=$GITHUB_RUN_NUMBER"

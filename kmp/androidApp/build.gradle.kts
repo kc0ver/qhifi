@@ -16,7 +16,7 @@ android {
         targetSdk = 37
         // v2.3.1 shipped with versionCode 120. CI adds the release workflow run number.
         versionCode = 120 + providers.gradleProperty("qplayer.androidBuildNumber").map(String::toInt).orElse(1).get()
-        versionName = providers.gradleProperty("qplayer.version").filter { it.isNotEmpty() }.orElse("3.1.1-hifi").get()
+        versionName = providers.gradleProperty("qplayer.version").filter { it.isNotEmpty() }.orElse("3.2.2-hifi").get()
     }
     val releaseKeystore = providers.environmentVariable("QPLAYER_KEYSTORE").orNull?.let(::file)
     if (releaseKeystore?.isFile == true) {
