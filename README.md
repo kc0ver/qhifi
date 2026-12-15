@@ -161,7 +161,7 @@ QHIFI 核心不包含在线音源端点，也不分发音源实现。在线能�
 
 ## 与上游 QPlayer 的关系
 
-QHIFI v3.2.2-hifi 基于 [QPlayer v3.2.2](https://github.com/TIMER-err/qplayer/releases/tag/v3.2.2)。
+QHIFI v3.3.0-hifi 基于 [QPlayer v3.3.0](https://github.com/TIMER-err/qplayer/releases/tag/v3.3.0)。
 
 QHIFI 跟随上游 QPlayer 的版本号，版本格式为 `<上游版本>-hifi`，对应 tag 为
 `v<上游版本>-hifi`。`master` 保留上游历史与真实的合并基，便于定期
@@ -183,7 +183,7 @@ QHIFI 跟随上游 QPlayer 的版本号，版本格式为 `<上游版本>-hifi`�
 ### 下载与安装
 
 1. 从 [Releases](https://github.com/kc0ver/qhifi/releases) 下载最新的
-   `QHIFI-v<上游版本>-hifi.apk`，例如 `QHIFI-v3.2.2-hifi.apk`。
+   `QHIFI-v<上游版本>-hifi.apk`，例如 `QHIFI-v3.3.0-hifi.apk`。
 2. 允许未知来源安装并安装 APK。
 3. 首次启动时授予通知、媒体读取等必要权限；连接 USB DAC 时按系统弹窗授予 USB 访问权。
 
