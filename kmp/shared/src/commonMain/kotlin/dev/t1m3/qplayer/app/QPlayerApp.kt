@@ -138,10 +138,18 @@ fun QPlayerApp(
     LaunchedEffect(preset) { nav.updatePreset(preset) }
     // Liquid glass needs runtime shaders (Android API 33+); without them the ordinary chrome draws.
     val liquidGlass = settings.bool("liquidGlassNavigation") && isRuntimeShaderSupported()
+    val liquidGlassEffectsStyle = settings.int("liquidGlassEffectsStyle")
 
     // ---- UI -> core pushes ---------------------------------------------------------------
     LaunchedEffect(nav.queueSheetOpen) { bridge.system.setQueueOpen(nav.queueSheetOpen) }
     LaunchedEffect(nav.showLog) { bridge.system.setLogVisible(nav.showLog) }
+    // A host request (the launcher widget's queue button) opens the queue sheet.
+    LaunchedEffect(nav) {
+        val requests = dev.t1m3.qplayer.app.shell.ShellRequests
+        requests.openQueuePending.collect { pending ->
+            if (pending && requests.consumeOpenQueue()) nav.openQueue()
+        }
+    }
     LaunchedEffect(nav) { nav.runPrewarm() }
     LaunchedEffect(nav, lyricMotion) {
         snapshotFlow { lyricMotion.slide > 0.001f }.collect { nav.lyricPageShown = it }
@@ -330,7 +338,7 @@ fun QPlayerApp(
                 }
 
                 val miniBounds = Modifier.offset(x = miniX, y = miniY).width(miniWidth)
-                MiniPlayerSurface(liquidGlass, backdrop, miniBounds.height(miniHeight).keepAlive(!lyricFullyOpen))
+                MiniPlayerSurface(liquidGlass, backdrop, miniBounds.height(miniHeight).keepAlive(!lyricFullyOpen), glassEffectStyle = liquidGlassEffectsStyle)
 
                 if (!wide) {
                     BottomNav(
@@ -343,6 +351,7 @@ fun QPlayerApp(
                         modifier = Modifier.align(Alignment.BottomStart)
                             .padding(start = railRight, end = insets.right)
                             .keepAlive(!lyricFullyOpen),
+                        glassEffectStyle = liquidGlassEffectsStyle,
                     )
                 }
 

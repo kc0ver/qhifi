@@ -678,6 +678,15 @@ public final class SettingsCore implements LyricSettings {
         switch (key) {
             case "mirror": controller.setUpdateMirror(bool(key)); break;
             case "fade": controller.setFadeEnabled(bool(key)); break;
+            case SettingsCatalog.FADE_DURATION_KEY:
+                switch (intOf(key)) {
+                    case 1: controller.setFadeDurations(150, 150); break;
+                    case 2: controller.setFadeDurations(300, 300); break;
+                    case 3: controller.setFadeDurations(600, 600); break;
+                    case 4: controller.setFadeDurations(1000, 1000); break;
+                    default: controller.setFadeDurations(700, 900); break;
+                }
+                break;
             case "highQuality": controller.setHighQualityEnabled(bool(key)); break;
             case "maxCacheSizeMB": controller.setCacheMaxSizeMB(intOf(key)); break;
             case SettingsCatalog.HOME_PLAYLIST_LIMIT_KEY:
@@ -880,6 +889,13 @@ public final class SettingsCore implements LyricSettings {
         // "lyricBgStatic" (bool) -> "lyricBgMode" (0 dynamic / 1 static).
         if (!store.has(SettingsCatalog.BG_MODE_KEY) && store.getBool("lyricBgStatic", false)) {
             store.putInt(SettingsCatalog.BG_MODE_KEY, 1);
+        }
+        if (!store.has(SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY)) {
+            if (store.has("gaussianBlurStyle")) {
+                store.putInt(SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY, store.getInt("gaussianBlurStyle", 0));
+            } else if (store.has("liquidGlassStyle")) {
+                store.putInt(SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY, store.getInt("liquidGlassStyle", 0));
+            }
         }
     }
 

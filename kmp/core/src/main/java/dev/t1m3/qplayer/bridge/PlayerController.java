@@ -416,6 +416,8 @@ public final class PlayerController {
     private volatile boolean fadeEnabled = false;
     private static final long FADE_IN_MS = 700;
     private static final long FADE_OUT_MS = 900;
+    private volatile long fadeInMs = FADE_IN_MS;
+    private volatile long fadeOutMs = FADE_OUT_MS;
     private static final long FADE_TICK_MS = 16;
     private final ScheduledExecutorService fadeWorker = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "qplayer-volume-fade");
@@ -1088,6 +1090,10 @@ public final class PlayerController {
                                         cancelFadeAtGain(1f);
                                         notifyPlayback();
                                     }));
+            // A permanent focus loss with the screen on (another app's video) is a real
+            // pause: keeping the intent made the UI show "playing" over silence and let
+            // ensurePlaying() restart the music on return (issue #185).
+            backend.setOnFocusLost(() -> onMain(() -> pauseIntent(false)));
             backend.setOnResumed(
                     () ->
                             onMain(
@@ -3262,7 +3268,7 @@ public final class PlayerController {
             cancelFadeAtGain(1f);
             return;
         }
-        startVolumeFade(0f, 1f, FADE_IN_MS, null);
+        startVolumeFade(0f, 1f, fadeInMs, null);
     }
 
     /** Ramp toward silence over {@code durationMs} starting from wherever the
@@ -3524,7 +3530,7 @@ public final class PlayerController {
         long dur = backend.duration();
         if (dur <= 0) return;
         long remaining = dur - backend.position();
-        if (remaining >= 0 && remaining <= FADE_OUT_MS) {
+        if (remaining >= 0 && remaining <= fadeOutMs) {
             fadeOutDoneForTrack = true;
             startVolumeFade(currentFadeGain(), 0f, Math.max(1L, remaining), null);
         }
@@ -5999,18 +6005,6 @@ public final class PlayerController {
         }
     }
 
-    /**
-     * Queue a netease song-list and start at {@code i}. Search history is fed by the query text the
-     * user actually typed/submitted (SearchPage.qml), not by which result they clicked — a song
-     * title isn't a search the user made.
-     */
-    public void playSearchResult(int i) {
-        synchronized (ControllerLock.MONITOR) {
-            List<NeteaseSong> songs = searchResults.peek();
-            playSongList(songs, i);
-        }
-    }
-
     public void playRecommendation(int i) {
         synchronized (ControllerLock.MONITOR) {
             if (Boolean.TRUE.equals(sourceContentActive.peek())) {
@@ -6310,17 +6304,6 @@ public final class PlayerController {
         playQueue(tracks, i, playlistId);
     }
 
-    /** Queue one provider's stable search bucket and start the selected row. */
-    public void playPluginSearchResult(String providerId, int i) {
-        synchronized (ControllerLock.MONITOR) {
-            List<Song> songs = pluginSearchByProvider.get(providerId);
-            if (songs == null || i < 0 || i >= songs.size()) return;
-            List<Track> q = new ArrayList<>(songs.size());
-            for (Song song : songs) q.add(toTrackPlugin(song));
-            playQueue(q, i);
-        }
-    }
-
     private void playQueue(List<Track> q, int start) {
         playQueue(q, start, "");
     }
@@ -6412,17 +6395,17 @@ public final class PlayerController {
         playbackSession.startPositionMs = resumeMs;
         beginLyricClockLoad(resumeMs);
         // For an explicit switch, if something is actually audible, ramp it down
-        // instead of a hard cut — FADE_OUT_MS is well under how long a netease URL
-        // resolve typically takes, so this never adds perceptible wait on top of
-        // that; backend.pause() only runs once the ramp reaches silence. Nothing to
-        // fade when already silent (fresh start, already paused) — pause immediately
-        // as before. A natural advance instead hands straight over: the backend's
-        // ring already carries the tail, and the incoming source must start at full
-        // gain rather than dipping to silence first.
+        // instead of a hard cut — the fade-out duration is well under how long a
+        // netease URL resolve typically takes, so this never adds perceptible wait
+        // on top of that; backend.pause() only runs once the ramp reaches silence.
+        // Nothing to fade when already silent (fresh start, already paused) — pause
+        // immediately as before. A natural advance instead hands straight over: the
+        // backend's ring already carries the tail, and the incoming source must start
+        // at full gain rather than dipping to silence first.
         if (naturalAdvance) {
             suppressNextFadeIn = true;
         } else if (fadeEnabled && backend.isPlaying()) {
-            startFadeOut(FADE_OUT_MS, backend::pause);
+            startFadeOut(fadeOutMs, backend::pause);
         } else {
             backend.pause();
         }
@@ -6607,6 +6590,9 @@ public final class PlayerController {
                 appliedSeedRevision = revision;
                 appliedSeedQuality = quality;
                 coverSeed.set(hex);
+                // Hosts tint their own surfaces (overlay lyrics, notification) from the seed,
+                // which usually lands after the track switch already notified them.
+                notifyPlayback();
             });
         });
     }
@@ -7435,6 +7421,14 @@ public final class PlayerController {
      *  (desktop, and any Android path that never opted in). */
     private HifiOutputControl hifiControl() {
         return backend instanceof HifiOutputControl ? (HifiOutputControl) backend : null;
+    }
+
+    /** Configure fade-in and fade-out ramp durations in milliseconds. Defaults remain 700/900 ms. */
+    public void setFadeDurations(int inMs, int outMs) {
+        synchronized (ControllerLock.MONITOR) {
+            this.fadeInMs = Math.max(50L, Math.min(5000L, inMs));
+            this.fadeOutMs = Math.max(50L, Math.min(5000L, outMs));
+        }
     }
 
     /**
@@ -8717,8 +8711,7 @@ public final class PlayerController {
         // grouping them buried every source but the first under a full page of the
         // one before it. Rank 0 of every source comes first, then rank 1, and so on,
         // with pluginSearchByProvider's insertion order (primary first) breaking ties.
-        // row.index stays the index within its own source because playPluginSearchResult
-        // resolves the song through pluginSearchByProvider.get(providerId).get(index).
+        // row.index is the position within the provider's playback queue.
         int deepest = 0;
         for (List<Song> songs : pluginSearchByProvider.values()) {
             if (songs != null) deepest = Math.max(deepest, songs.size());
@@ -8764,48 +8757,24 @@ public final class PlayerController {
         if ("song".equals(searchMode.peek())) resultCount.set(rows.size());
     }
 
-    /**
-     * Route a click on the unified search list (SearchPage.qml) back to the right source-specific
-     * play method by {@link SearchRow#kind}.
-     */
-    public void playSearchRow(int rowIndex) {
+    /** Start the selected song in its source queue. Ignore taps on results that have disappeared. */
+    public void playSearchRow(String mediaId, String filePath) {
         synchronized (ControllerLock.MONITOR) {
-            List<SearchRow> rows = searchRows.peek();
-            if (rows == null || rowIndex < 0 || rowIndex >= rows.size()) return;
-            SearchRow row = rows.get(rowIndex);
-            switch (row.kind) {
-                case "plugin":
-                    playPluginSearchResult(row.providerId, row.index);
-                    break;
-                case "netease":
-                    playSearchResult(row.index);
-                    break;
-                case "local":
-                    playLocalSearchResult(row.index);
-                    break;
-                default:
-                    break;
+            if (mediaId.isEmpty() && filePath.isEmpty()) return;
+            for (SearchRow row : searchRows.peek()) {
+                if (!(mediaId.isEmpty() ? filePath.equals(row.filePath) : mediaId.equals(row.mediaId))) continue;
+                switch (row.kind) {
+                    case "plugin" -> playPluginSongList(pluginSearchByProvider.get(row.providerId), row.index);
+                    case "netease" -> playSongList(searchResults.peek(), row.index);
+                    case "local" -> playQueue(localSearchResults.peek(), row.index);
+                }
+                return;
             }
         }
     }
 
     private static boolean containsIgnoreCase(String s, String needleLower) {
         return s != null && s.toLowerCase(Locale.ROOT).contains(needleLower);
-    }
-
-    /**
-     * Play a track from {@link #localSearchResults} — a filtered view of {@link #library}, so it
-     * needs its own queue-index mapping rather than {@link #play(int)}, which indexes into the full
-     * library.
-     */
-    public void playLocalSearchResult(int i) {
-        synchronized (ControllerLock.MONITOR) {
-            List<Track> results = localSearchResults.peek();
-            if (results == null || i < 0 || i >= results.size()) return;
-            // Snapshot for the same reason as play(int): typing a new query rewrites
-            // localSearchResults in place and must not mutate the live queue.
-            playQueue(new ArrayList<>(results), i);
-        }
     }
 
     /** Build a Netease CDN thumbnail URL (e.g. coverUrl + ?param=128y128).
@@ -10844,7 +10813,9 @@ public final class PlayerController {
                                 orEmpty(track.coverUrl),
                                 orEmpty(coverPath.peek()),
                                 track.durationMs,
-                                snapshotArtwork);
+                                snapshotArtwork,
+                                currentLikeable.peek(),
+                                currentLiked.peek());
             }
             if (track == null) {
                 snapshotArtworkSource = null;
@@ -10919,7 +10890,7 @@ public final class PlayerController {
             // pause ramps down instead of cutting audio hard.
             if (allowFade && fadeEnabled && (playbackStarted || backend.isPlaying())) {
                 startFadeOut(
-                        FADE_OUT_MS,
+                        fadeOutMs,
                         () -> {
                             if (!playbackSession.playing) backend.pause();
                         });
@@ -10965,13 +10936,13 @@ public final class PlayerController {
             // pause's fade-out is still in flight, otherwise fade in from silence.
             if (isFadeRunning() && backend.isPlaying()) {
                 if (fadeEnabled) {
-                    startVolumeFade(currentFadeGain(), 1f, FADE_IN_MS, null);
+                    startVolumeFade(currentFadeGain(), 1f, fadeInMs, null);
                 } else {
                     cancelFadeAtGain(1f);
                 }
             } else {
                 if (fadeEnabled) {
-                    startVolumeFade(0f, 1f, FADE_IN_MS, null);
+                    startVolumeFade(0f, 1f, fadeInMs, null);
                 } else {
                     cancelFadeAtGain(1f);
                 }

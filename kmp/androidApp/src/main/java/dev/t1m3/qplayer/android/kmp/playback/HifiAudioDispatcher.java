@@ -100,6 +100,7 @@ public final class HifiAudioDispatcher implements AudioBackend, HifiOutputContro
     private Runnable onResumed;
     private Runnable onError;
     private Runnable onOutputLost;
+    private Runnable onFocusLost;
 
     public HifiAudioDispatcher(Context context) {
         appContext = context.getApplicationContext();
@@ -330,6 +331,7 @@ public final class HifiAudioDispatcher implements AudioBackend, HifiOutputContro
         backend.setOnPaused(() -> { if (active == backend) fire(onPaused); });
         backend.setOnResumed(() -> { if (active == backend) fire(onResumed); });
         backend.setOnOutputLost(() -> { if (active == backend) fire(onOutputLost); });
+        backend.setOnFocusLost(() -> { if (active == backend) fire(onFocusLost); });
         backend.setOnError(() -> {
             if (active != backend) return;
             if (isDirect) handleDirectFailure();
@@ -596,6 +598,11 @@ public final class HifiAudioDispatcher implements AudioBackend, HifiOutputContro
     @Override
     public void setOnOutputLost(Runnable callback) {
         onOutputLost = callback;
+    }
+
+    @Override
+    public void setOnFocusLost(Runnable callback) {
+        onFocusLost = callback;
     }
 
     @Override
